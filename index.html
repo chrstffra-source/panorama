@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <title>Lägenhetsrundtur</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum/build/pannellum.css"/>
+  <script src="https://cdn.jsdelivr.net/npm/pannellum/build/pannellum.js"></script>
+  <style>
+    html, body {margin:0; height:100%; overflow:hidden;}
+    #panorama {width:100%; height:100%;}
+    #mapCanvas {
+      position:absolute;
+      bottom:10px; right:10px;
+      width:150px; height:150px;
+      background:#fff;
+      border:1px solid #ccc;
+      z-index:9999;
+    }
+  </style>
+</head>
+<body>
+<div id="panorama"></div>
+<canvas id="mapCanvas" width="150" height="150"></canvas>
+
+<script>
+// === Dina panoramor: fyll på/ta bort som du vill ===
+const panoramas = [
+  {id:'pano1', x:0, y:0, z:0, heading:90, file:'pano1.jpg'},
+  {id:'pano2', x:3, y:0, z:0, heading:180, file:'pano2.jpg'},
+  {id:'pano3', x:6, y:0, z:0, heading:270, file:'pano3.jpg'},
+  {id:'pano4', x:6, y:3, z:0, heading:0, file:'pano4.jpg'}
+];
+// ================================================
+
+// Bygg upp pannellum-scener med automatiska hotspots
+function buildScenes(panos) {
+  const scenes = {};
+  panos.forEach((p,i) => {
+    const hs = [];
+    panos.forEach((q,j) => {
+      if (i!==j) {
+        const dx=q.x-p.x, dy=q.y-p.y, dz=q.z-p.z;
+        const dist = Math.hypot(dx,dy,dz);
+        if (dist<5) { // länka om närmare än 5 m
+          const rawAngle = Math.atan2(dy, dx);
+          const headingRad = p.heading * Math.PI/180;
+          let yawRad = rawAngle - headingRad;
+          if (yawRad > Math.PI) yawRad -= 2*Math.PI;
+          if (yawRad < -Math.PI) yawRad += 2*Math.PI;
+          const yawDeg = yawRad*180/Math.PI;
+          const dxy = Math.hypot(dx,dy);
+          const pitchDeg = Math.atan2(dz,dxy)*180/Math.PI;
+          hs.push({pitch:pitchDeg, yaw:yawDeg, type:'scene', text:q.id, sceneId:q.id});
+        }
+      }
+    });
+    scenes[p.id] = {
+      title:p.id,
+      hfov:110,
+      yaw:p.heading,
+      type:'equirectangular',
+      panorama:p.file,
+      hotSpots:hs
+    };
+  });
+  return scenes;
+}
+
+const scenes = buildScenes(panoramas);
+const viewer = pannellum.viewer('panorama', {
+  "default": {
+    "firstScene": panoramas[0].id,
+    "sceneFadeDuration": 1000,
+    "autoLoad": true
+  },
+  "scenes": scenes
+});
+
+// === Enkel 2D-karta ===
+const canvas=document.getElementById('mapCanvas');
+const ctx=canvas.getContext('2d');
+
+// skala kartan så allt får plats
+const xs=panoramas.map(p=>p.x);
+const ys=panoramas.map(p=>p.y);
+const minX=Math.min(...xs), maxX=Math.max(...xs);
+const minY=Math.min(...ys), maxY=Math.max(...ys);
+const scale=Math.min(canvas.width/(maxX-minX+2), canvas.height/(maxY-minY+2));
+
+function drawMap(currentId) {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle='#ccc';
+  ctx.strokeRect(0,0,canvas.width,canvas.height);
+
+  panoramas.forEach(p=>{
+    const px=(p.x-minX+1)*scale;
+    const py=canvas.height-(p.y-minY+1)*scale;
+    ctx.beginPath();
+    ctx.arc(px,py,5,0,Math.PI*2);
+    ctx.fillStyle=(p.id===currentId)?'red':'blue';
+    ctx.fill();
+  });
+}
+drawMap(panoramas[0].id);
+
+// klick på kartan => hoppa till panorama
+canvas.addEventListener('click',e=>{
+  const rect=canvas.getBoundingClientRect();
+  const mx=e.clientX-rect.left;
+  const my=e.clientY-rect.top;
+  panoramas.forEach(p=>{
+    const px=(p.x-minX+1)*scale;
+    const py=canvas.height-(p.y-minY+1)*scale;
+    if (Math.hypot(mx-px,my-py)<7){
+      viewer.loadScene(p.id);
+      drawMap(p.id);
+    }
+  });
+});
+
+// uppdatera kartan när scen byts
+viewer.on('scenechange',function(sceneId){
+  drawMap(sceneId);
+});
+</script>
+</body>
+</html>
